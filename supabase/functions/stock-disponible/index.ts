@@ -1078,9 +1078,27 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // Patenta este mes / el que viene (Fer, 1-12-2026): el % sobre lista que se suma si el
+    // cliente patenta el mes siguiente. Lo carga Fer en el Baratito (app_config
+    // recargo_patenta_mes_siguiente, fraccion). Misma regla que /ofertas del portal:
+    // precio mes siguiente = precio de hoy + pct x precio de lista. null = un solo precio.
+    let patentaMes: { pct: number; mesActual: string; mesSiguiente: string } | null = null;
+    try {
+      const rp = await rest(W, SUPA_KEY, "/app_config?clave=eq.recargo_patenta_mes_siguiente&select=valor&limit=1");
+      const pct = Number(String(rp?.[0]?.valor ?? "").replace(",", "."));
+      if (Number.isFinite(pct) && pct > 0 && pct < 0.5) {
+        const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+        const m = Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", month: "numeric" }).format(new Date())) - 1;
+        patentaMes = { pct, mesActual: MESES[m], mesSiguiente: MESES[(m + 1) % 12] };
+      }
+    } catch (e) {
+      console.error("[patentaMes]", String(e));
+    }
+
     return json({
       ok: true,
       updatedAt: payload.updatedAt || null,
+      patentaMes,
       mesUsado: payload.mesUsado || null,
       gciaIncluida: includeGcia,
       count: out.length,

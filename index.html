@@ -505,6 +505,10 @@ let repartoStockData = {};
 // Es lo unico que permite consultar un modelo del que no tenemos ni stock ni reparto.
 // [{modelo, nombreCorto, familia, precio_lista, oferta_baratito, dto_baratito, gcia_actual?}]
 let catalogoModelos = [];
+// Patenta este mes / el que viene (Fer, 1-12-2026: "si patenta dic el precio lo compara
+// contra el precio de dic, si pone enero contra el precio de patenta enero"). Viene de la
+// Edge: {pct, mesActual, mesSiguiente}. null = no hay recargo cargado, un solo precio.
+let patentaInfo = null;
 // nombreCorto -> [{color, n, ultima}] : que colores existen DE VERDAD para ese modelo
 // (18 meses de Oversoft + todo reparto_vw), ordenados por cantidad. Alimenta el
 // selector de color de las consultas "sin disponibilidad" y el bloque del admin.
@@ -934,6 +938,7 @@ async function cargarStockOversoft() {
 
   gciaDisponible = data.gciaIncluida === true; // la Edge dice si desbloqueo la ganancia
   catalogoModelos = data.catalogoModelos || []; // todos los modelos con precio, haya o no unidades
+  patentaInfo = data.patentaMes && Number(data.patentaMes.pct) > 0 ? data.patentaMes : null;
   paletaColores = data.paleta || {};            // nombreCorto -> colores reales del modelo
   rotacionData = data.rotacion || {}; // comparativos Baratito por modelo (solo admin)
   repartoStockData = data.reparto || {}; // reparto VW por modelo/color (solo admin)
@@ -1600,6 +1605,8 @@ async function showNuevaConsulta() {
     // se pide aca junto con el precio y al aceptar la consulta queda autorizada.
     // pagaDespues: 'no' | 'si'; fechaPagoPedida: 'YYYY-MM-DD'; cobroHasta: tope de hoy.
     pagaDespues: null, fechaPagoPedida: null, cobroHasta: null,
+    // 'actual' | 'siguiente' — en que mes patenta el cliente (solo si hay recargo cargado).
+    patentaMes: null,
     // Venta ya hecha: la preventa elegida, tal como la devolvio Oversoft.
     pvVendida: null,
     observaciones: ''
@@ -2257,14 +2264,34 @@ STEP_RENDERERS['precios'] = () => {
       registros.forEach(c => {
         if (!isNaN(c.oferta_vigente) && c.oferta_vigente < min) min = c.oferta_vigente;
       });
-      if (isFinite(min) && min > 0) u.precioPedido = Math.round(min);
+      if (isFinite(min) && min > 0) {
+        u.precioPedido = Math.round(min);
+        // Precio precargado por nosotros (no tipeado): si despues elige "patenta el mes
+        // que viene" se le suma el recargo solo.
+        u.precioAuto = true; u.precioAutoBase = Math.round(min);
+      }
     });
   }
   // Sin disponibilidad: el precio no es obligatorio (la consulta puede ser solo "¿se consigue?").
-  const allOk = sinDisp || formData.unidades.every(u => u.precioPedido && u.precioPedido > 0);
+  const allOk = (!patentaInfo || formData.patentaMes) &&
+    (sinDisp || formData.unidades.every(u => u.precioPedido && u.precioPedido > 0));
+  const pi = patentaInfo;
+  const pctTxt = pi ? (pi.pct * 100).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%' : '';
+  const bloquePatenta = pi ? `
+      <div class="resumen-card" style="margin-bottom:14px; border-color:#c4b5fd; background:#f5f3ff">
+        <h5 style="color:#5b21b6">¿En qué mes patenta el cliente?</h5>
+        <p class="muted" style="margin:4px 0 10px">El precio cambia: patentando en ${pi.mesSiguiente} la oferta es ${pctTxt} más cara sobre el precio de lista.</p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap">
+          <button type="button" class="opt ${formData.patentaMes === 'actual' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
+            onclick="selectPatentaMes('actual')">Patenta ${pi.mesActual}</button>
+          <button type="button" class="opt ${formData.patentaMes === 'siguiente' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
+            onclick="selectPatentaMes('siguiente')">Patenta ${pi.mesSiguiente} (+${pctTxt})</button>
+        </div>
+      </div>` : '';
   return {
     body: `
       <h2>${sinDisp ? '¿Querés pedir un precio?' : 'Precio pedido'}</h2>
+      ${bloquePatenta}
       <p class="step-hint">${sinDisp
         ? 'Este auto no lo tenemos, así que lo primero que se responde es <strong>si se consigue</strong>. Si además el cliente ya te pasó un número, cargalo; si no, dejalo vacío y va como consulta de disponibilidad.'
         : 'Para cada unidad, ingresá el precio que pidió el cliente. <strong>Con flete y formulario incluido</strong>.'}</p>
@@ -2832,9 +2859,12 @@ STEP_RENDERERS['resumen'] = () => {
     const badgeSd = sinDisp
       ? ' <span class="badge" style="background:#e0e7ff; color:#3730a3; margin-left:6px">SIN DISPONIBILIDAD</span>'
       : '';
-    const filaPrecio = u.precioPedido
+    const filaPatenta = patentaInfo && u.patentaMes
+      ? `<div class="precio-row"><span>Patenta:</span><strong>${u.patentaMes === 'siguiente' ? patentaInfo.mesSiguiente : patentaInfo.mesActual}</strong></div>`
+      : '';
+    const filaPrecio = filaPatenta + (u.precioPedido
       ? `<div class="precio-row"><span>Precio pedido:</span><strong>${fmtMoney(u.precioPedido)}</strong></div>`
-      : `<div class="precio-row"><span>Precio:</span><strong>Solo consulta de disponibilidad</strong></div>`;
+      : `<div class="precio-row"><span>Precio:</span><strong>Solo consulta de disponibilidad</strong></div>`);
     return `
       <div class="resumen-card">
         <h5>Unidad ${idx+1}: ${escapeHtml(u.modelo)}${sinDisp ? badgeSd : repartoBadge}</h5>
@@ -2933,9 +2963,25 @@ function toggleChasisParalelo(idx, serie) {
   u.chasisSeleccionados = u.chasisSeleccionados[0] === serie ? [] : [serie];
   renderStep();
 }
+function selectPatentaMes(v) {
+  formData.patentaMes = v;
+  const pct = patentaInfo ? Number(patentaInfo.pct) || 0 : 0;
+  formData.unidades.forEach(u => {
+    u.patentaMes = v;
+    u.recargoPatenta = v === 'siguiente' ? pct : 0;
+    // Si el precio lo precargamos nosotros, acompaña la eleccion (el tipeado no se toca).
+    if (u.precioAuto && u.precioAutoBase) {
+      const a = _analisisUnidadBruto({ ...u, precioPedido: u.precioAutoBase, sinDisponibilidad: formData.origen === 'sin_disponibilidad' });
+      const lista = a && a.precio_lista ? a.precio_lista : 0;
+      u.precioPedido = Math.round(u.precioAutoBase + (v === 'siguiente' ? pct * lista : 0));
+    }
+  });
+  renderStep();
+}
 function onPrecioPedidoInput(idx, el) {
   const raw = el.value.replace(/[^\d]/g, '');
   formData.unidades[idx].precioPedido = raw ? parseInt(raw, 10) : null;
+  formData.unidades[idx].precioAuto = false;
   el.value = raw ? '$' + parseInt(raw, 10).toLocaleString('es-AR') : '';
   // Update solo el análisis live de esta unidad (sin re-render full → no pierde foco)
   updateDtoExtra(idx);
@@ -2943,9 +2989,9 @@ function onPrecioPedidoInput(idx, el) {
   // Habilitar botón Siguiente. En "sin disponibilidad" el precio es opcional: la
   // consulta puede ser solo "¿se consigue este auto?".
   const btn = document.getElementById('btnNext');
-  if (btn) btn.disabled = formData.origen === 'sin_disponibilidad'
+  if (btn) btn.disabled = (patentaInfo && !formData.patentaMes) || (formData.origen === 'sin_disponibilidad'
     ? false
-    : !formData.unidades.every(u => u.precioPedido && u.precioPedido > 0);
+    : !formData.unidades.every(u => u.precioPedido && u.precioPedido > 0));
 }
 function updatePrecioWords(idx) {
   const div = document.getElementById('precioWords' + idx);
@@ -2973,7 +3019,8 @@ function updateDtoExtra(idx) {
     return;
   }
   const color = a.dto_extra_pedido > 0 ? 'var(--red)' : (a.dto_extra_pedido < 0 ? 'var(--green)' : 'var(--vw-grey-4)');
-  div.innerHTML = `Dto extra pedido: <strong style="color:${color}">${fmtPct(a.dto_extra_pedido)}</strong> · Oferta vigente: ${fmtMoney(a.oferta_vigente_min)}`;
+  const mesTxt = patentaInfo && u.patentaMes ? ` (patenta ${u.patentaMes === 'siguiente' ? patentaInfo.mesSiguiente : patentaInfo.mesActual})` : '';
+  div.innerHTML = `Dto extra pedido: <strong style="color:${color}">${fmtPct(a.dto_extra_pedido)}</strong> · Oferta vigente${mesTxt}: ${fmtMoney(a.oferta_vigente_min)}`;
 }
 function selectPagaTransferencia(v) {
   formData.pagaTransferencia = v;
@@ -3051,7 +3098,26 @@ function updateNextEnabled() {
 // Analisis "puro" de la unidad: oferta vigente, dto extra sobre el precio de lista y
 // ganancia resultante, SIN contar como se paga. El costo de cobrar por transferencia
 // se aplica arriba, en calcularAnalisisUnidad().
+// Patenta el mes siguiente: la referencia es la oferta + pct x precio de lista (misma
+// regla que /ofertas del portal) y la ganancia de esa referencia sube el mismo pct. Solo
+// mira los campos de la unidad (u.patentaMes / u.recargoPatenta), nunca formData: el
+// admin reusa esto con items guardados.
+function _aplicarPatenta(a, u) {
+  const r = u && u.patentaMes === 'siguiente' ? (Number(u.recargoPatenta) || 0) : 0;
+  if (!a || !r || !a.precio_lista) return a;
+  const out = { ...a, recargo_patenta: Math.round(r * a.precio_lista) };
+  if (out.oferta_vigente_min != null) out.oferta_vigente_min = Math.round(out.oferta_vigente_min + r * a.precio_lista);
+  if (out.gcia_vigente_min != null) out.gcia_vigente_min = out.gcia_vigente_min + r;
+  if (out.oferta_vigente_min != null && u.precioPedido != null && !isNaN(u.precioPedido)) {
+    out.dto_extra_pedido = (out.oferta_vigente_min - u.precioPedido) / out.precio_lista;
+    out.gcia_resultante = (out.gcia_vigente_min || 0) - out.dto_extra_pedido;
+  }
+  return out;
+}
 function _analisisUnidadBase(u) {
+  return _aplicarPatenta(_analisisUnidadBruto(u), u);
+}
+function _analisisUnidadBruto(u) {
   if (!u || !u.modelo || u.precioPedido == null || isNaN(u.precioPedido)) return null;
   // "Sin disponibilidad": el modelo puede no tener NINGUNA unidad en stockData (hoy 20
   // de los 48 del catalogo). El analisis se hace igual contra el precio publicado del
@@ -3175,7 +3241,9 @@ function analisisAdminVivo(it) {
   // salir ya neto del costo de cobrarlo asi. La alicuota que se aplica es la de HOY
   // (no la guardada al cargar la consulta): si el SIRCREB cambio, manda el nuevo.
   const base = { modelo: it.modelo, precioPedido: Number(it.precio_pedido),
-    transferenciaMonto: Number(it.transferencia_monto) || 0 };
+    transferenciaMonto: Number(it.transferencia_monto) || 0,
+    patentaMes: it.patenta_siguiente ? 'siguiente' : 'actual',
+    recargoPatenta: Number(it.recargo_patenta) || 0 };
   // 1) por los chasis pedidos (si siguen en stock).
   let a = calcularAnalisisUnidad({ ...base, esReparto: false, chasisSeleccionados: series });
   // 2) fallback: cualquier chasis del modelo (la gcia es por-modelo) + precio_lista del catalogo.
@@ -3207,7 +3275,8 @@ function refAdminUnidad(it) {
   }
   const r = refPrecioModelo(resolveModeloCanonico(it.modelo) || it.modelo);
   if (r && r.precio_lista > 0 && r.oferta) {
-    return { oferta: r.oferta, precio_lista: r.precio_lista, gcia: r.gcia || 0 };
+    const rec = it.patenta_siguiente ? (Number(it.recargo_patenta) || 0) : 0;
+    return { oferta: Math.round(r.oferta + rec * r.precio_lista), precio_lista: r.precio_lista, gcia: (r.gcia || 0) + rec };
   }
   if (it.precio_lista > 0) {
     return { oferta: it.oferta_vigente_min, precio_lista: it.precio_lista, gcia: it.gcia_vigente_min || 0 };
@@ -3356,6 +3425,11 @@ async function submitConsulta() {
         // de depositar en SICE. La alicuota se guarda como snapshot para poder releer
         // la consulta dentro de unos meses; el analisis del admin usa la de hoy.
         transferencia_monto: u.transferenciaMonto || null,
+        // Patenta este mes / el que viene. Con 'siguiente' la oferta_vigente_min de arriba
+        // ya incluye el recargo (pct x lista) y recargo_patenta guarda el pct aplicado.
+        patenta_mes: patentaInfo && u.patentaMes ? (u.patentaMes === 'siguiente' ? patentaInfo.mesSiguiente : patentaInfo.mesActual) : null,
+        patenta_siguiente: u.patentaMes === 'siguiente',
+        recargo_patenta: u.patentaMes === 'siguiente' ? (Number(u.recargoPatenta) || null) : null,
         transferencia_alicuota: u.transferenciaMonto ? alicuotaTransferencia() : null,
         transferencia_costo: u.transferenciaMonto ? Math.round(costoTransferencia(u.transferenciaMonto)) : null,
         // es_reparto = el auto pedido no esta fisicamente: o el modelo entero venia
@@ -3897,7 +3971,8 @@ function bloqueReaperturas(c, it, tipo, showGcia) {
       let gcia = null;
       if (tipo === '0km') {
         const a = analisisAdminVivo({ modelo: it ? it.modelo : null, precio_pedido: precio, chasis: [],
-          transferencia_monto: Number(r.transferencia_monto_previo) || 0 });
+          transferencia_monto: Number(r.transferencia_monto_previo) || 0,
+          patenta_siguiente: it ? it.patenta_siguiente : false, recargo_patenta: it ? it.recargo_patenta : null });
         gcia = a ? a.gcia_resultante : null;
       } else {
         gcia = margenUsadoReapertura(c, precio, Number(r.transferencia_monto_previo) || 0);
@@ -4811,7 +4886,7 @@ function abrirDetalle(consultaId, editMode = false) {
         ${bloqueTransferencia(it, showGcia, refIt.oferta)}`
       : `<div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:10px; font-size:13px">
           <div><span class="muted">${c.origen === 'venta_hecha' ? 'Vendida en:' : 'Precio pedido:'}</span> <strong>${fmtMoney(it.precio_pedido)}</strong></div>
-          <div><span class="muted">Oferta vigente:</span> <strong>${fmtMoney(it.oferta_vigente_min)}</strong></div>
+          <div><span class="muted">Oferta vigente${it.patenta_mes ? ` (patenta ${escapeHtml(it.patenta_mes)})` : ''}:</span> <strong>${fmtMoney(it.oferta_vigente_min)}</strong>${it.patenta_siguiente && it.recargo_patenta ? ` <span style="font-size:11px; color:#6d28d9">incl. +${(Number(it.recargo_patenta) * 100).toLocaleString('es-AR', { maximumFractionDigits: 2 })}% s/lista</span>` : ''}</div>
           <div><span class="muted">${c.origen === 'venta_hecha' ? 'Dto extra de la venta:' : 'Dto extra pedido:'}</span> <strong>${fmtPct(it.dto_extra_pedido)}</strong></div>
           ${showGcia ? `<div><span class="muted">Gcia resultante:</span> <strong style="color:${(it.gcia_resultante||0) >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtPct(it.gcia_resultante)}</strong></div>` : ''}
         </div>

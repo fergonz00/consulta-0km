@@ -426,6 +426,33 @@ const TEST = `
   const filaEsp = htmlCol.split('<label').find((l) => l.indexOf("'TT472687'") >= 0) || '';
   ok(/<input[^>]* disabled /.test(filaEsp) && filaEsp.indexOf('consulta aparte') >= 0, 'con un normal elegido, el especial tiene que salir deshabilitado');
 
+  // ---- Patenta este mes / el que viene (Fer, 1-12-2026) ----
+  // Enero: la referencia es oferta + pct x lista y la gcia de esa referencia sube pct.
+  const aBase = { oferta_vigente_min: 50000000, gcia_vigente_min: 0.05, precio_lista: 60000000,
+    dto_extra_pedido: 0, gcia_resultante: 0.05, chasisSnapshot: [] };
+  const uEne = { patentaMes: 'siguiente', recargoPatenta: 0.015, precioPedido: 50000000 };
+  const aEne = _aplicarPatenta(aBase, uEne);
+  ok(aEne.oferta_vigente_min === 50900000, 'enero: oferta + 1,5% de 60M = 50,9M (dio ' + aEne.oferta_vigente_min + ')');
+  ok(Math.abs(aEne.dto_extra_pedido - (900000 / 60000000)) < 1e-9, 'enero: pedir 50M es 1,5% de dto extra');
+  ok(Math.abs(aEne.gcia_resultante - 0.05) < 1e-9, 'enero: pedir el precio de diciembre deja la gcia de diciembre');
+  const aDic = _aplicarPatenta(aBase, { patentaMes: 'actual', recargoPatenta: 0.015, precioPedido: 50000000 });
+  ok(aDic === aBase, 'diciembre: no toca el analisis');
+  const aSin = _aplicarPatenta(aBase, { precioPedido: 50000000 });
+  ok(aSin === aBase, 'sin eleccion: no toca el analisis');
+  ok(aBase.oferta_vigente_min === 50000000, 'no muta el analisis original');
+  const fdPrev = formData, piPrev = patentaInfo;
+  patentaInfo = { pct: 0.015, mesActual: 'diciembre', mesSiguiente: 'enero' };
+  formData = { origen: 'sin_disponibilidad', patentaMes: null,
+    unidades: [{ modelo: 'X', chasisSeleccionados: [], precioPedido: null }] };
+  const st = STEP_RENDERERS['precios']();
+  ok(st.body.indexOf('Patenta enero (+1,5%)') >= 0 && st.body.indexOf('Patenta diciembre') >= 0, 'el paso del precio pregunta diciembre/enero');
+  ok(/id="btnNext" disabled/.test(st.footer), 'sin elegir el mes no deja avanzar');
+  formData.patentaMes = 'actual';
+  ok(!/id="btnNext" disabled/.test(STEP_RENDERERS['precios']().footer), 'eligiendo el mes deja avanzar');
+  patentaInfo = null; formData.patentaMes = null;
+  ok(STEP_RENDERERS['precios']().body.indexOf('¿En qué mes patenta') < 0, 'sin recargo cargado no pregunta');
+  formData = fdPrev; patentaInfo = piPrev;
+
   return fallos;
 })()
 `
