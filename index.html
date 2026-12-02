@@ -648,9 +648,26 @@ async function rpcUsuarios(fn, args, sesion) {
   return txt ? JSON.parse(txt) : null;
 }
 
+// ---- Moneda (Golf GTI en dólares, Fer 2-12-2026) ----
+// Una consulta es TODA en pesos o TODA en dólares. `_MONEDA` es la moneda de lo
+// que se está mostrando: la fija el wizard (renderStep), cada tarjeta de la lista
+// (renderConsultaCard) y el detalle (abrirDetalle). fmtMoney y los campos de monto
+// la usan para poner "$" o "US$".
+let _MONEDA = 'ARS';
+function _pref() { return _MONEDA === 'USD' ? 'US$ ' : '$'; }
+function esModeloUsd(modelo) {
+  return !!modelo && stockData.some(r => r.moneda === 'USD' && (r.modelo === modelo || r.nombreCorto === modelo));
+}
+function monedaDelForm() {
+  if (typeof wizardTipo !== 'undefined' && wizardTipo === 'usado') return 'ARS';
+  return formData && (formData.unidades || []).some(u => esModeloUsd(u.modelo)) ? 'USD' : 'ARS';
+}
+function monedaDeConsulta(c) {
+  return c && (c.items || []).some(it => it.moneda === 'USD') ? 'USD' : 'ARS';
+}
 function fmtMoney(n) {
   if (n == null || isNaN(n)) return '—';
-  return '$' + Math.round(n).toLocaleString('es-AR');
+  return _pref() + Math.round(n).toLocaleString('es-AR');
 }
 // Texto aproximado del monto en palabras (millones / mil) para evitar errores de ceros.
 // Ej: 41800000 -> "41 millones 800 mil", 1200000 -> "1 millón 200 mil".
@@ -960,6 +977,9 @@ async function cargarStockOversoft() {
       gcia_vigente: Number(u.gcia_vigente) || 0,
       // Incentivo de VW solo para ESTE chasis (ya sumado en gcia_vigente). Solo admin.
       inc_chasis: Number(u.inc_chasis) || 0, inc_chasis_nota: u.inc_chasis_nota || '',
+      // Golf GTI: unidad en dólares (montos en US$, sin ganancia; costo solo admin).
+      moneda: u.moneda === 'USD' ? 'USD' : 'ARS', nota_moneda: u.nota_moneda || null,
+      costo_usd: Number(u.costo_usd) || 0,
       // Costo real de compra + fórmula del modelo + whosale de hoy. Solo admin (la Edge
       // los manda únicamente con la gcia). Ver analisisCostoReal().
       costo_hist: u.costo_hist || null, sim_gcia: u.sim_gcia || null, who_hoy: Number(u.who_hoy) || 0,
@@ -1772,6 +1792,7 @@ function currentStepIdx() {
 }
 
 function renderStep() {
+  _MONEDA = monedaDelForm();
   const body = document.getElementById('wizardBody');
   const footer = document.getElementById('wizardFooter');
   const progressText = document.getElementById('wizardProgressText');
@@ -2316,7 +2337,7 @@ STEP_RENDERERS['precios'] = () => {
             ${sub}
             <div class="field" style="margin-top:10px">
               <input id="precioPedido${idx}" type="text" inputmode="numeric" placeholder="${sinDisp ? 'Opcional — dejalo vacío si solo consultás disponibilidad' : '$0'}"
-                value="${u.precioPedido != null ? '$' + Math.round(u.precioPedido).toLocaleString('es-AR') : ''}"
+                value="${u.precioPedido != null ? _pref() + Math.round(u.precioPedido).toLocaleString('es-AR') : ''}"
                 oninput="onPrecioPedidoInput(${idx}, this)"
                 style="font-size:20px; font-weight:600; padding:14px; letter-spacing:0.5px">
             </div>
@@ -2540,7 +2561,7 @@ STEP_RENDERERS['transferencia-monto'] = () => {
           ${u.precioPedido ? `<p class="muted">Precio pedido: <strong>${fmtMoney(u.precioPedido)}</strong></p>` : ''}
           <div class="field" style="margin-top:10px">
             <input id="transfMonto${idx}" type="text" inputmode="numeric" placeholder="$0 — dejalo vacío si esta unidad no lleva transferencia"
-              value="${u.transferenciaMonto != null ? '$' + Math.round(u.transferenciaMonto).toLocaleString('es-AR') : ''}"
+              value="${u.transferenciaMonto != null ? _pref() + Math.round(u.transferenciaMonto).toLocaleString('es-AR') : ''}"
               oninput="onTransferenciaMontoInput(${idx}, this)"
               style="font-size:20px; font-weight:600; padding:14px; letter-spacing:0.5px">
           </div>
@@ -2728,7 +2749,7 @@ STEP_RENDERERS['fin-monto'] = () => ({
     <h2>Monto a financiar</h2>
     <p class="step-hint">¿Cuánto quiere financiar?</p>
     <input id="finMonto" type="text" inputmode="numeric" placeholder="$0"
-      value="${formData.finMonto != null ? '$' + Math.round(formData.finMonto).toLocaleString('es-AR') : ''}"
+      value="${formData.finMonto != null ? _pref() + Math.round(formData.finMonto).toLocaleString('es-AR') : ''}"
       oninput="onFinMontoInput(this)">
   `,
   footer: `
@@ -2763,7 +2784,7 @@ STEP_RENDERERS['concesionario'] = () => ({
       <div>
         <label class="field-label">Precio (con FyF)</label>
         <input id="concePrecio" type="text" inputmode="numeric" placeholder="$0"
-          value="${formData.concePrecio != null ? '$' + Math.round(formData.concePrecio).toLocaleString('es-AR') : ''}"
+          value="${formData.concePrecio != null ? _pref() + Math.round(formData.concePrecio).toLocaleString('es-AR') : ''}"
           oninput="onConcePrecioInput(this)">
       </div>
     </div>
@@ -2968,7 +2989,7 @@ function selectPatentaMes(v) {
   const pct = patentaInfo ? Number(patentaInfo.pct) || 0 : 0;
   formData.unidades.forEach(u => {
     u.patentaMes = v;
-    u.recargoPatenta = v === 'siguiente' ? pct : 0;
+    u.recargoPatenta = v === 'siguiente' && !esModeloUsd(u.modelo) ? pct : 0;
     // Si el precio lo precargamos nosotros, acompaña la eleccion (el tipeado no se toca).
     if (u.precioAuto && u.precioAutoBase) {
       const a = _analisisUnidadBruto({ ...u, precioPedido: u.precioAutoBase, sinDisponibilidad: formData.origen === 'sin_disponibilidad' });
@@ -2982,7 +3003,7 @@ function onPrecioPedidoInput(idx, el) {
   const raw = el.value.replace(/[^\d]/g, '');
   formData.unidades[idx].precioPedido = raw ? parseInt(raw, 10) : null;
   formData.unidades[idx].precioAuto = false;
-  el.value = raw ? '$' + parseInt(raw, 10).toLocaleString('es-AR') : '';
+  el.value = raw ? _pref() + parseInt(raw, 10).toLocaleString('es-AR') : '';
   // Update solo el análisis live de esta unidad (sin re-render full → no pierde foco)
   updateDtoExtra(idx);
   updatePrecioWords(idx);
@@ -3033,7 +3054,7 @@ function selectPagaTransferencia(v) {
 function onTransferenciaMontoInput(idx, el) {
   const raw = el.value.replace(/[^\d]/g, '');
   formData.unidades[idx].transferenciaMonto = raw ? parseInt(raw, 10) : null;
-  el.value = raw ? '$' + parseInt(raw, 10).toLocaleString('es-AR') : '';
+  el.value = raw ? _pref() + parseInt(raw, 10).toLocaleString('es-AR') : '';
   updateTransferenciaHint(idx);
   const btn = document.getElementById('btnNext');
   if (btn) btn.disabled = !formData.unidades.some(u => u.transferenciaMonto && u.transferenciaMonto > 0);
@@ -3067,14 +3088,14 @@ function selectVsOtro(v) { formData.vsOtro = v; nextStep(); }
 function onFinMontoInput(el) {
   const raw = el.value.replace(/[^\d]/g, '');
   formData.finMonto = raw ? parseInt(raw, 10) : null;
-  el.value = raw ? '$' + parseInt(raw, 10).toLocaleString('es-AR') : '';
+  el.value = raw ? _pref() + parseInt(raw, 10).toLocaleString('es-AR') : '';
   const btn = document.getElementById('btnNext');
   if (btn) btn.disabled = !(formData.finMonto && formData.finMonto > 0);
 }
 function onConcePrecioInput(el) {
   const raw = el.value.replace(/[^\d]/g, '');
   formData.concePrecio = raw ? parseInt(raw, 10) : null;
-  el.value = raw ? '$' + parseInt(raw, 10).toLocaleString('es-AR') : '';
+  el.value = raw ? _pref() + parseInt(raw, 10).toLocaleString('es-AR') : '';
   updateNextEnabled();
 }
 function updateNextEnabled() {
@@ -3317,6 +3338,12 @@ async function submitConsulta() {
   if (formData.pagaTransferencia === 'si' && !formData.unidades.some(u => u.transferenciaMonto > 0)) {
     errs.push('Dijiste que una parte va por transferencia pero no cargaste ningún monto');
   }
+  // Un modelo en dólares (Golf GTI) va en su propia consulta: todos los montos de la
+  // consulta están en una sola moneda.
+  {
+    const usd = f.unidades.filter(u => esModeloUsd(u.modelo)).length;
+    if (usd > 0 && usd < f.unidades.length) errs.push('El Golf GTI es en dólares: pedilo en una consulta aparte de los modelos en pesos');
+  }
   if (!ventaHecha && f.pagaDespues === 'si' && !f.fechaPagoPedida) {
     errs.push('Dijiste que paga más tarde pero no cargaste la fecha');
   }
@@ -3434,6 +3461,8 @@ async function submitConsulta() {
         transferencia_costo: u.transferenciaMonto ? Math.round(costoTransferencia(u.transferenciaMonto)) : null,
         // es_reparto = el auto pedido no esta fisicamente: o el modelo entero venia
         // solo por reparto (fallback CSV), o todos los chasis elegidos son de reparto.
+        // Moneda del item: USD (Golf GTI) = precio pedido, oferta y lista en dólares.
+        moneda: esModeloUsd(u.modelo) ? 'USD' : 'ARS',
         es_reparto: !!u.esReparto ||
           !!(a && a.chasisSnapshot.length > 0 && a.chasisSnapshot.every(ch => ch.enReparto))
       };
@@ -3602,6 +3631,7 @@ function txtEstado(e) {
   return e || '';
 }
 function renderConsultaCard(c) {
+  _MONEDA = monedaDeConsulta(c);
   const cliente = c.tipo_cliente === 'particular' ? `${c.cliente_nombre || ''} ${c.cliente_apellido || ''}`.trim() : (c.reventa_nombre || '—');
   const unidadesStr = (c.items || []).map(it => {
     const col = it.color_pedido ? ` <span class="muted">${escapeHtml(it.color_pedido)}</span>` : '';
@@ -4044,7 +4074,7 @@ function renderPedirTransferencia(c, tipo) {
 
 function onReabrirMontoInput(el) {
   const raw = el.value.replace(/[^\d]/g, '');
-  el.value = raw ? '$' + parseInt(raw, 10).toLocaleString('es-AR') : '';
+  el.value = raw ? _pref() + parseInt(raw, 10).toLocaleString('es-AR') : '';
   const hint = document.getElementById('reabrirHint');
   if (!hint) return;
   const monto = raw ? parseInt(raw, 10) : 0;
@@ -4493,6 +4523,31 @@ function hintCostoReal(it, precio) {
   return `<br>vs costo real <strong style="color:${_colorSigno(a.pesos)}">${fmtMoney(a.pesos)}</strong>${usd}`;
 }
 
+// ---- Golf GTI y otros modelos en dólares ----
+function costoUsdDe(it) {
+  const series = (it.chasis || []).map(ch => ch && ch.serie).filter(Boolean);
+  const r = stockData.find(x => x.moneda === 'USD' && series.includes(x.serie))
+    || stockData.find(x => x.moneda === 'USD' && (x.modelo === it.modelo || x.nombreCorto === it.modelo));
+  return r && r.costo_usd ? Number(r.costo_usd) : 0;
+}
+function hintCostoUsd(it, precio) {
+  const costo = costoUsdDe(it);
+  if (!costo || !precio) return '';
+  const dif = precio - costo;
+  return `Con ${fmtMoney(precio)}: diferencia con el costo <strong style="color:${dif >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtMoney(dif)}</strong> con IVA (${((dif / precio) * 100).toFixed(1)}% del precio)`;
+}
+function bloqueUsd(it) {
+  const aviso = `<div class="muted" style="font-size:12px; margin-top:6px">💵 Consulta en <strong>dólares</strong>: el pago se recibe en pesos a la cotización del día del pago.</div>`;
+  if (currentMode !== 'admin') return aviso;
+  const costo = costoUsdDe(it);
+  if (!costo) return aviso;
+  const precio = Number(it.precio_pedido) || 0;
+  return aviso + `<div style="margin-top:6px; padding:8px 10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; font-size:13px">
+    <strong>Costo concesionario:</strong> ${fmtMoney(costo)} con IVA (factura VW en pesos a ese dólar).
+    ${precio ? `<br>${hintCostoUsd(it, precio)}` : ''}
+  </div>`;
+}
+
 function abrirDetalle(consultaId, editMode = false) {
   const list = currentMode === 'admin' ? adminConsultas : myConsultas;
   const c = list.find(x => x.id === consultaId);
@@ -4503,7 +4558,11 @@ function abrirDetalle(consultaId, editMode = false) {
   // gcia y % financiación SOLO admin — y SOLO si la Edge realmente mando la ganancia.
   // Sin el segundo chequeo, una sesion sin credenciales pinta margenes calculados
   // sobre una ganancia 0 (ver gciaDisponible).
-  const showGcia = currentMode === 'admin' && gciaDisponible;
+  _MONEDA = monedaDeConsulta(c);
+  // En dólares no hay ganancia calculada (el motor es en pesos): el admin ve el
+  // costo en US$ (bloqueCostoUsd) en lugar del margen.
+  const esUsdC = _MONEDA === 'USD';
+  const showGcia = currentMode === 'admin' && gciaDisponible && !esUsdC;
   const itemsHtml = (c.items || []).map((it, i) => {
     // Para items de reparto creados antes del fix, los campos del analisis vienen en null
     // y el modelo guardado puede ser el alias (sin "VW " ni "MY##"). Recalculamos en vivo
@@ -4948,6 +5007,7 @@ function abrirDetalle(consultaId, editMode = false) {
         ${historialHtml}
         ${competenciaHtml}
         ${rotacionHtml}
+        ${esUsdC ? bloqueUsd(it) : ''}
         ${showGcia ? bloqueQueHay(c, it) : ''}
         ${showGcia ? historialDisponibilidad(c, it) : ''}
         ${stockHtml}
@@ -4978,7 +5038,7 @@ function abrirDetalle(consultaId, editMode = false) {
     let defaultVal = '';
     let defaultObs = '';
     if (editMode) {
-      defaultVal = c.precio_max_admin ? '$' + Math.round(c.precio_max_admin).toLocaleString('es-AR') : '';
+      defaultVal = c.precio_max_admin ? _pref() + Math.round(c.precio_max_admin).toLocaleString('es-AR') : '';
       defaultObs = c.observaciones_admin || '';
     } else {
       // Pre-llenar con la oferta vigente actual de la primera unidad para que solo
@@ -4991,7 +5051,7 @@ function abrirDetalle(consultaId, editMode = false) {
       const refFirst = first ? refAdminUnidad(first) : null;
       const defaultPrecio = (refFirst && refFirst.oferta)
         || (first ? (first.oferta_vigente_min || first.precio_pedido) : null);
-      defaultVal = defaultPrecio ? '$' + Math.round(defaultPrecio).toLocaleString('es-AR') : '';
+      defaultVal = defaultPrecio ? _pref() + Math.round(defaultPrecio).toLocaleString('es-AR') : '';
     }
     const cancelBtn = editMode
       ? `<button class="btn-secondary" onclick="abrirDetalle(${c.id}, false)">Cancelar</button>`
@@ -5177,7 +5237,7 @@ function toggleAdminObs() {
 
 function onAdminPrecioMaxInput(consultaId, el) {
   const raw = el.value.replace(/[^\d]/g, '');
-  el.value = raw ? '$' + parseInt(raw, 10).toLocaleString('es-AR') : '';
+  el.value = raw ? _pref() + parseInt(raw, 10).toLocaleString('es-AR') : '';
   const wordsDiv = document.getElementById('adminPrecioMaxWords');
   if (wordsDiv) {
     const t = numToTextES(raw ? parseInt(raw, 10) : 0);
@@ -5189,6 +5249,7 @@ function onAdminPrecioMaxInput(consultaId, el) {
   if (!raw) { hint.textContent = ''; return; }
   const precio = parseInt(raw, 10);
   const it = c.items[0];
+  if (it.moneda === 'USD') { hint.innerHTML = hintCostoUsd(it, precio); return; }
   // Gcia/oferta de HOY (no la guardada por el vendedor con ganancia blindada). En
   // "sin disponibilidad" el modelo puede no tener ninguna unidad: refAdminUnidad cae
   // al catalogo (precio Baratito del modelo) para que igual haya margen.
@@ -5898,7 +5959,7 @@ STEP_RENDERERS['u-precio'] = () => {
 // costo: la Edge no se lo manda).
 function onUsadoPrecioInput(el) {
   const raw = el.value.replace(/[^\d]/g, '');
-  el.value = raw ? '$' + parseInt(raw, 10).toLocaleString('es-AR') : '';
+  el.value = raw ? _pref() + parseInt(raw, 10).toLocaleString('es-AR') : '';
   formUsado.precioPedido = raw ? parseInt(raw, 10) : null;
 
   const words = document.getElementById('usadoPrecioWords');
@@ -5975,7 +6036,7 @@ function selectPagaTransferenciaUsado(v) {
 function onUsadoTransferenciaInput(el) {
   const raw = el.value.replace(/[^\d]/g, '');
   formUsado.transferenciaMonto = raw ? parseInt(raw, 10) : null;
-  el.value = raw ? '$' + parseInt(raw, 10).toLocaleString('es-AR') : '';
+  el.value = raw ? _pref() + parseInt(raw, 10).toLocaleString('es-AR') : '';
   const hint = document.getElementById('usadoTransfHint');
   if (hint) {
     const monto = formUsado.transferenciaMonto || 0;
@@ -6418,7 +6479,7 @@ function abrirDetalleUsado(consultaId) {
 // Hint en vivo del admin mientras tipea el precio: que margen le queda.
 function onUsadoAdminPrecioInput(consultaId, el) {
   const raw = el.value.replace(/[^\d]/g, '');
-  el.value = raw ? '$' + parseInt(raw, 10).toLocaleString('es-AR') : '';
+  el.value = raw ? _pref() + parseInt(raw, 10).toLocaleString('es-AR') : '';
   const words = document.getElementById('adminPrecioMaxWords');
   if (words) {
     const t = numToTextES(raw ? parseInt(raw, 10) : 0);

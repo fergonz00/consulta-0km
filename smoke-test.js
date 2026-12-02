@@ -155,6 +155,18 @@ const TEST = `
   ok(ref.indexOf('$30.500.000') >= 0, 'la referencia deberia mostrar el precio anterior');
   ok(ref.indexOf('te quedaba') >= 0, 'la referencia deberia mostrar la ganancia anterior');
   ok(ref.indexOf('$10.000.000') >= 0, 'la referencia deberia decir cuanto pide por transferencia');
+  // ---- Golf GTI en dólares (2-12-2026) ----
+  stockData.push({ serie: 'VW151991', modelo: 'VW Golf GTI 370TSI DSG MY27', nombreCorto: 'VW Golf GTI 370TSI DSG MY27',
+    color: 'Negro Eclipse', libre: true, moneda: 'USD', precio_lista: 65000, oferta_vigente: 65000, costo_usd: 57200 });
+  ok(esModeloUsd('VW Golf GTI 370TSI DSG MY27') === true, 'el Golf GTI deberia ser modelo en dolares');
+  ok(esModeloUsd('VW Nivus Comfortline MY26') === false, 'un Nivus no es en dolares');
+  _MONEDA = monedaDeConsulta({ items: [{ moneda: 'USD' }] });
+  ok(fmtMoney(65000) === 'US$ 65.000', 'en una consulta en dolares fmtMoney deberia poner US$');
+  const hUsd = hintCostoUsd({ chasis: [{ serie: 'VW151991' }], modelo: 'VW Golf GTI 370TSI DSG MY27' }, 64000);
+  ok(hUsd.indexOf('US$ 6.800') >= 0, 'contra el costo US$57.200, a US$64.000 la diferencia es US$6.800');
+  _MONEDA = monedaDeConsulta({ items: [{ moneda: 'ARS' }] });
+  ok(fmtMoney(1000) === '$1.000', 'en pesos vuelve el $');
+  stockData.pop();
   // Al vendedor no se le muestra ninguna ganancia.
   const refVend = bloqueReaperturas({ id: 77 }, { modelo: 'VW Nivus Comfortline MY26' }, '0km', false);
   ok(refVend.indexOf('te quedaba') === -1, 'el vendedor NO deberia ver la ganancia anterior');

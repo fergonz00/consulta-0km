@@ -481,11 +481,48 @@ Deno.serve(async (req: Request) => {
       return gcia + inc.monto / lista;
     }
 
+    // Modelos con precio en DOLARES (Golf GTI, Fer 2-12-2026): no estan en el
+    // motor (todo el motor es en pesos), viven en portal_ofertas_usd. La unidad
+    // sale con moneda 'USD' y todos sus montos en dolares; sin ganancia calculada
+    // (el admin ve el costo en USD). El pago igual se recibe en pesos al dia.
+    let usdRows: any[] = [];
+    try {
+      usdRows = await rest(W, SUPA_KEY, "/portal_ofertas_usd?select=modelo,codigo,precio_usd,costo_usd,nota&activo=eq.true");
+    } catch (_) { usdRows = []; }
+    const usdDe = (code: string) =>
+      usdRows.find((r: any) => code.toUpperCase().startsWith(String(r.codigo || "").trim().toUpperCase())) || null;
+
     // 4) Join por unidad.
     const out: any[] = [];
     const sinResolver: any[] = [];
     for (const u of unidades) {
       const code = String(u.modelo || "").trim();
+      const usd = usdDe(code);
+      if (usd) {
+        const p = Number(usd.precio_usd) || 0;
+        const rowU: any = {
+          serie: String(u.serie || "").trim(),
+          modelo: usd.modelo,
+          nombreCorto: usd.modelo,
+          familia: null,
+          color: colorById[String(u.color)] || ("color " + u.color),
+          libre: true,
+          aRecibir: u.recibida === false,
+          fecha_factura: u.facturafecha || u.fechaderecepcion || u.fechadepedido || null,
+          moneda: "USD",
+          nota_moneda: usd.nota || null,
+          precio_lista: p,
+          oferta_baratito: p,
+          dto_baratito: 0,
+          oferta_vigente: p,
+          fuente_oferta: "usd",
+        };
+        const blqU = bloqueoBySerie[rowU.serie.toUpperCase()];
+        if (blqU) rowU.bloqueo = blqU;
+        if (includeGcia && Number(usd.costo_usd) > 0) rowU.costo_usd = Number(usd.costo_usd);
+        out.push(rowU);
+        continue;
+      }
       const nc = resolveNc(code, String(u.serie || "").trim());
       const price = nc ? priceByNc[nc] : null;
       if (!nc || !price) { sinResolver.push({ serie: u.serie, modelo: code }); continue; }

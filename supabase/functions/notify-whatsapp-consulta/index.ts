@@ -174,6 +174,7 @@ Deno.serve(async (req: Request) => {
   const cfg = cfgArr[0];
   const con = conArr[0];
   const items = Array.isArray(itemsArr) ? itemsArr : [];
+  _MONEDA = items.some((it: any) => it?.moneda === "USD") ? "USD" : "ARS";
 
   // 2) Resolver destinatarios
   const destIds = new Set<string>();
@@ -480,10 +481,13 @@ async function alicuotaTransferencia(url: string, key: string): Promise<number |
   }
 }
 
+// Moneda de la consulta que se está avisando (Golf GTI en dólares, 2-12-2026). Se
+// fija al leer los items de cada pedido.
+let _MONEDA = "ARS";
 function fmtMoney(n: any): string {
   const v = Number(n);
   if (!isFinite(v)) return "—";
-  return "$" + new Intl.NumberFormat("es-AR").format(Math.round(v));
+  return (_MONEDA === "USD" ? "US$ " : "$") + new Intl.NumberFormat("es-AR").format(Math.round(v));
 }
 
 function fmtPct(n: any): string {
@@ -589,7 +593,7 @@ function buildVariables(evento: string, con: any, items: any[], propio = true, a
       vistos.add(txt);
       partes.push(txt);
     }
-    return partes.join(" + ") || "—";
+    return (partes.join(" + ") || "—") + (_MONEDA === "USD" ? " (EN DÓLARES)" : "");
   }
   // Tercera variable del template de "nueva": normalmente el dto extra pedido. En una
   // consulta de disponibilidad sin precio no hay descuento que informar, asi que se
