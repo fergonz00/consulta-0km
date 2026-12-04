@@ -1119,14 +1119,33 @@ Deno.serve(async (req: Request) => {
     // cliente patenta el mes siguiente. Lo carga Fer en el Baratito (app_config
     // recargo_patenta_mes_siguiente, fraccion). Misma regla que /ofertas del portal:
     // precio mes siguiente = precio de hoy + pct x precio de lista. null = un solo precio.
-    let patentaMes: { pct: number; mesActual: string; mesSiguiente: string } | null = null;
+    // + Excepcion por modelo (Fer, 4-12-2026): precio del mes siguiente cargado a mano en el
+    // Baratito (portal_precio_patenta_mes, mes = YYYY-MM del patentamiento). Se manda como
+    // pct EQUIVALENTE sobre lista ((precio - oferta de hoy) / lista) en `porModelo`, clave
+    // modelo y nombreCorto, asi la consulta sigue con la misma cuenta pct x lista.
+    let patentaMes: { pct: number; mesActual: string; mesSiguiente: string; porModelo?: Record<string, number> } | null = null;
     try {
       const rp = await rest(W, SUPA_KEY, "/app_config?clave=eq.recargo_patenta_mes_siguiente&select=valor&limit=1");
-      const pct = Number(String(rp?.[0]?.valor ?? "").replace(",", "."));
-      if (Number.isFinite(pct) && pct > 0 && pct < 0.5) {
+      let pct = Number(String(rp?.[0]?.valor ?? "").replace(",", "."));
+      if (!(Number.isFinite(pct) && pct > 0 && pct < 0.5)) pct = 0;
+      const [yy, mm] = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "numeric" })
+        .format(new Date()).split("-").map(Number);
+      const claveSig = mm === 12 ? `${yy + 1}-01` : `${yy}-${String(mm + 1).padStart(2, "0")}`;
+      const manuales = await rest(W, SUPA_KEY, `/portal_precio_patenta_mes?select=modelo,precio&mes=eq.${claveSig}`).catch(() => []);
+      const porModelo: Record<string, number> = {};
+      for (const f of manuales || []) {
+        const nk = (t: any) => String(t ?? "").trim().toLowerCase();
+        const c = catalogoModelos.find((x: any) => nk(x.modelo) === nk(f.modelo) || nk(x.nombreCorto) === nk(f.modelo));
+        const precio = Number(f.precio) || 0;
+        if (!c || !(c.precio_lista > 0) || !(c.oferta_baratito > 0) || !(precio > 0)) continue;
+        const eq = (precio - c.oferta_baratito) / c.precio_lista;
+        porModelo[c.modelo] = eq;
+        porModelo[c.nombreCorto] = eq;
+        porModelo[f.modelo] = eq;
+      }
+      if (pct > 0 || Object.keys(porModelo).length > 0) {
         const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
-        const m = Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", month: "numeric" }).format(new Date())) - 1;
-        patentaMes = { pct, mesActual: MESES[m], mesSiguiente: MESES[(m + 1) % 12] };
+        patentaMes = { pct, mesActual: MESES[mm - 1], mesSiguiente: MESES[mm % 12], porModelo };
       }
     } catch (e) {
       console.error("[patentaMes]", String(e));

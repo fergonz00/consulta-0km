@@ -955,7 +955,7 @@ async function cargarStockOversoft() {
 
   gciaDisponible = data.gciaIncluida === true; // la Edge dice si desbloqueo la ganancia
   catalogoModelos = data.catalogoModelos || []; // todos los modelos con precio, haya o no unidades
-  patentaInfo = data.patentaMes && Number(data.patentaMes.pct) > 0 ? data.patentaMes : null;
+  patentaInfo = data.patentaMes && (Number(data.patentaMes.pct) > 0 || Object.keys(data.patentaMes.porModelo || {}).length > 0) ? data.patentaMes : null;
   paletaColores = data.paleta || {};            // nombreCorto -> colores reales del modelo
   rotacionData = data.rotacion || {}; // comparativos Baratito por modelo (solo admin)
   repartoStockData = data.reparto || {}; // reparto VW por modelo/color (solo admin)
@@ -2297,16 +2297,19 @@ STEP_RENDERERS['precios'] = () => {
   const allOk = (!patentaInfo || formData.patentaMes) &&
     (sinDisp || formData.unidades.every(u => u.precioPedido && u.precioPedido > 0));
   const pi = patentaInfo;
-  const pctTxt = pi ? (pi.pct * 100).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%' : '';
+  // % del modelo elegido (puede ser una excepcion cargada a mano en el Baratito).
+  const pctsForm = [...new Set(formData.unidades.map(u => Math.round(pctPatentaDe(u.modelo) * 1e4) / 1e4))];
+  const pctForm = pctsForm.length ? pctsForm[0] : (pi ? Number(pi.pct) || 0 : 0);
+  const pctTxt = pi ? (pctForm * 100).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%' : '';
   const bloquePatenta = pi ? `
       <div class="resumen-card" style="margin-bottom:14px; border-color:#c4b5fd; background:#f5f3ff">
         <h5 style="color:#5b21b6">¿En qué mes patenta el cliente?</h5>
-        <p class="muted" style="margin:4px 0 10px">El precio cambia: patentando en ${pi.mesSiguiente} la oferta es ${pctTxt} más cara sobre el precio de lista.</p>
+        <p class="muted" style="margin:4px 0 10px">El precio cambia: patentando en ${pi.mesSiguiente} la oferta es ${pctForm >= 0 ? pctTxt + ' más cara' : pctTxt.replace('-', '') + ' más barata'} sobre el precio de lista.</p>
         <div style="display:flex; gap:8px; flex-wrap:wrap">
           <button type="button" class="opt ${formData.patentaMes === 'actual' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
             onclick="selectPatentaMes('actual')">Patenta ${pi.mesActual}</button>
           <button type="button" class="opt ${formData.patentaMes === 'siguiente' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
-            onclick="selectPatentaMes('siguiente')">Patenta ${pi.mesSiguiente} (+${pctTxt})</button>
+            onclick="selectPatentaMes('siguiente')">Patenta ${pi.mesSiguiente} (${pctForm >= 0 ? '+' : ''}${pctTxt})</button>
         </div>
       </div>` : '';
   return {
@@ -2984,10 +2987,21 @@ function toggleChasisParalelo(idx, serie) {
   u.chasisSeleccionados = u.chasisSeleccionados[0] === serie ? [] : [serie];
   renderStep();
 }
+// % sobre lista por patentar el mes siguiente PARA ESE MODELO: si Fer cargo el precio a
+// mano en el Baratito (4-12-2026) la Edge lo manda como pct equivalente en porModelo;
+// si no, el % general.
+function pctPatentaDe(modelo) {
+  if (!patentaInfo) return 0;
+  const pm = patentaInfo.porModelo || {};
+  if (modelo && pm[modelo] != null) return Number(pm[modelo]) || 0;
+  const it = stockData.find(r => r.modelo === modelo || r.nombreCorto === modelo);
+  if (it) for (const k of [it.modelo, it.nombreCorto]) if (k && pm[k] != null) return Number(pm[k]) || 0;
+  return Number(patentaInfo.pct) || 0;
+}
 function selectPatentaMes(v) {
   formData.patentaMes = v;
-  const pct = patentaInfo ? Number(patentaInfo.pct) || 0 : 0;
   formData.unidades.forEach(u => {
+    const pct = pctPatentaDe(u.modelo);
     u.patentaMes = v;
     u.recargoPatenta = v === 'siguiente' && !esModeloUsd(u.modelo) ? pct : 0;
     // Si el precio lo precargamos nosotros, acompaña la eleccion (el tipeado no se toca).
@@ -4945,7 +4959,7 @@ function abrirDetalle(consultaId, editMode = false) {
         ${bloqueTransferencia(it, showGcia, refIt.oferta)}`
       : `<div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:10px; font-size:13px">
           <div><span class="muted">${c.origen === 'venta_hecha' ? 'Vendida en:' : 'Precio pedido:'}</span> <strong>${fmtMoney(it.precio_pedido)}</strong></div>
-          <div><span class="muted">Oferta vigente${it.patenta_mes ? ` (patenta ${escapeHtml(it.patenta_mes)})` : ''}:</span> <strong>${fmtMoney(it.oferta_vigente_min)}</strong>${it.patenta_siguiente && it.recargo_patenta ? ` <span style="font-size:11px; color:#6d28d9">incl. +${(Number(it.recargo_patenta) * 100).toLocaleString('es-AR', { maximumFractionDigits: 2 })}% s/lista</span>` : ''}</div>
+          <div><span class="muted">Oferta vigente${it.patenta_mes ? ` (patenta ${escapeHtml(it.patenta_mes)})` : ''}:</span> <strong>${fmtMoney(it.oferta_vigente_min)}</strong>${it.patenta_siguiente && it.recargo_patenta ? ` <span style="font-size:11px; color:#6d28d9">incl. ${Number(it.recargo_patenta) >= 0 ? '+' : ''}${(Number(it.recargo_patenta) * 100).toLocaleString('es-AR', { maximumFractionDigits: 2 })}% s/lista</span>` : ''}</div>
           <div><span class="muted">${c.origen === 'venta_hecha' ? 'Dto extra de la venta:' : 'Dto extra pedido:'}</span> <strong>${fmtPct(it.dto_extra_pedido)}</strong></div>
           ${showGcia ? `<div><span class="muted">Gcia resultante:</span> <strong style="color:${(it.gcia_resultante||0) >= 0 ? 'var(--green)' : 'var(--red)'}">${fmtPct(it.gcia_resultante)}</strong></div>` : ''}
         </div>
