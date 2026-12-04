@@ -92,7 +92,13 @@ async function sesionFirmadaOk(
     );
     const mac = await crypto.subtle.sign("HMAC", k, enc.encode(`${usuario}.${e}`));
     const hex = Array.from(new Uint8Array(mac)).map((b) => b.toString(16).padStart(2, "0")).join("");
-    return hex === String(sig).trim().toLowerCase();
+    if (hex !== String(sig).trim().toLowerCase()) return false;
+    // 04/12/2026: la firma prueba que la cookie la emitimos nosotros, NO que la
+    // persona siga trabajando aca. Dar de baja tiene que cerrar la sesion en
+    // ese momento, no cuando venza la cookie 7 dias despues.
+    const act = await rest(W, KEY,
+      `/tasador_usuarios?usuario=eq.${encodeURIComponent(usuario)}&activo=eq.true&select=usuario&limit=1`);
+    return Array.isArray(act) && act.length > 0;
   } catch (_) {
     return false;
   }
