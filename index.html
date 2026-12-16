@@ -853,13 +853,24 @@ function logout() {
   document.getElementById('loginPass').value = '';
   document.getElementById('loginError').style.display = 'none';
 }
+// Los tres roles que dan acceso a esta app. El resto de los roles del
+// ecosistema (Impuestos, Carpetas, Calidad, Accesorios...) no entran.
+const ROLES_CONSULTA = ['vendedor', 'gerente', 'admin'];
+
 function elegirModo() {
   const roles = currentUser.rolesArr || ['vendedor'];
   const opciones = [];
   if (roles.includes('vendedor')) opciones.push({ key: 'vendedor', label: 'Vendedor' });
   if (roles.includes('gerente')) opciones.push({ key: 'gerente', label: 'Gerente' });
   if (roles.includes('admin')) opciones.push({ key: 'admin', label: 'Administrador' });
-  if (opciones.length === 0) opciones.push({ key: 'vendedor', label: 'Vendedor' });
+  // Sin ninguno de los tres, NO se entra. Antes se le ponia "Vendedor" de prepo
+  // y pasaba: como la columna `rol` de la base no puede quedar vacia (CHECK
+  // vendedor/admin), cualquier cuenta del ecosistema entraba aca poniendo la URL
+  // a mano, aunque sus roles fueran de otra cosa (16/12/2026).
+  if (opciones.length === 0) {
+    sinAccesoAConsulta();
+    return;
+  }
   if (opciones.length === 1) {
     entrarComo(opciones[0].key);
     return;
@@ -870,6 +881,26 @@ function elegirModo() {
   ).join('');
   document.getElementById('modeScreen').classList.remove('hidden');
 }
+// Avisa y deja la pantalla de login. No se le dice que roles tiene ni cuales
+// harian falta: alcanza con que sepa que con esta cuenta no va.
+function sinAccesoAConsulta() {
+  limpiarSesion();
+  currentUser = null; realUser = null; currentMode = null;
+  const banner = document.getElementById('impersonateBanner');
+  if (banner) banner.classList.add('hidden');
+  for (const id of ['appScreen', 'modeScreen', 'usuariosView']) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  }
+  const login = document.getElementById('loginScreen');
+  if (login) login.classList.remove('hidden');
+  const err = document.getElementById('loginError');
+  if (err) {
+    err.textContent = 'Tu usuario no tiene acceso a Consulta 0KM.';
+    err.style.display = 'block';
+  }
+}
+
 function cambiarPerfil() {
   document.getElementById('appScreen').classList.add('hidden');
   document.getElementById('usuariosView').classList.add('hidden');
@@ -889,7 +920,7 @@ function entrarComo(modo) {
   const btnSel = document.getElementById('btnSelMultiple');
   if (btnSel) btnSel.classList.toggle('hidden', !(modo === 'admin' && _esSuperadmin()));
   // Botón "Cambiar perfil" solo si el usuario tiene 2+ roles válidos
-  const rolesValidos = (currentUser.rolesArr || []).filter(r => ['vendedor','gerente','admin'].includes(r));
+  const rolesValidos = (currentUser.rolesArr || []).filter(r => ROLES_CONSULTA.includes(r));
   document.getElementById('btnCambiarPerfil').classList.toggle('hidden', rolesValidos.length < 2);
   // Tabs del gerente solo en modo gerente
   const gtabs = document.getElementById('gerenteTabs');
@@ -6972,11 +7003,15 @@ async function entrarComoUsuario(id) {
 
   // Si tiene varios roles (ej: Daniel = vendedor + gerente), mostramos mode-select
   // así podés elegir desde qué rol probar. Si tiene uno solo, entra directo.
-  const rolesValidos = currentUser.rolesArr.filter(r => ['vendedor', 'gerente', 'admin'].includes(r));
+  // Mismo criterio que elegirModo: sin ninguno de los tres roles no se entra,
+  // ni siquiera impersonando (si no, "entrar como" era la puerta de atras).
+  const rolesValidos = currentUser.rolesArr.filter(r => ROLES_CONSULTA.includes(r));
   if (rolesValidos.length > 1) {
     elegirModo();
+  } else if (rolesValidos.length === 1) {
+    entrarComo(rolesValidos[0]);
   } else {
-    entrarComo(rolesValidos[0] || 'vendedor');
+    sinAccesoAConsulta();
   }
 }
 
