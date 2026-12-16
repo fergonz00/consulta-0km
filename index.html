@@ -7052,8 +7052,12 @@ async function _entrarComoDelPortal() {
     hideLoading();
     // El cartel naranja de "estas viendo como" lo pone el banner cross-app del
     // final del archivo, que lee la misma cookie y trae el boton para volver.
-    const roles = currentUser.rolesArr.filter(r => ['vendedor', 'gerente', 'admin'].includes(r));
-    if (roles.length > 1) elegirModo(); else entrarComo(roles[0] || 'vendedor');
+    const roles = currentUser.rolesArr.filter(r => ROLES_CONSULTA.includes(r));
+    // Sin ninguno de los tres, no se entra. Este es el camino por el que llega
+    // "entrar como" desde el portal: si acá se cae en 'vendedor' por defecto,
+    // alcanza con impersonar a cualquiera para estar adentro (16/12/2026).
+    if (!roles.length) { sinAccesoAConsulta(); return true; }
+    if (roles.length > 1) elegirModo(); else entrarComo(roles[0]);
     return true;
   } catch(e) {
     console.error('[sso impersonacion]', e);
@@ -7096,12 +7100,19 @@ async function init() {
         currentUser.session_sig = sess.session_sig;
         document.getElementById('loginScreen').classList.add('hidden');
         await cargarStock();
-        if (currentUser.rolesArr.includes('admin') && currentUser.rolesArr.length > 1 && !sess.mode) {
-          hideLoading();
+        hideLoading();
+        // Lo mismo al restaurar una sesion guardada: si la persona ya no tiene
+        // ninguno de los tres roles (le cambiaron el perfil, por ejemplo), la
+        // sesion vieja no la deja entrar. El modo guardado tampoco vale si no
+        // lo respalda un rol de verdad.
+        const validos = (currentUser.rolesArr || []).filter(r => ROLES_CONSULTA.includes(r));
+        if (!validos.length) { sinAccesoAConsulta(); return; }
+        if (validos.includes('admin') && validos.length > 1 && !sess.mode) {
           elegirModo();
         } else {
-          hideLoading();
-          entrarComo(sess.mode || (currentUser.rolesArr.includes('admin') ? 'admin' : 'vendedor'));
+          const modo = validos.includes(sess.mode) ? sess.mode
+            : (validos.includes('admin') ? 'admin' : validos[0]);
+          entrarComo(modo);
         }
         return;
       }

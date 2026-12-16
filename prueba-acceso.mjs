@@ -77,6 +77,41 @@ caso('vendedor + adm_impuestos entra (es vendedor de verdad)', () => {
   assert.deepEqual(entra(['vendedor', 'adm_impuestos']), { entro: 'vendedor', rechazado: false })
 })
 
+console.log('\nNINGUNO de los 4 caminos de entrada cae en Vendedor por defecto')
+// Son cuatro y entran por lugares distintos; cerrar uno solo no alcanza, que es
+// justo lo que paso el 16/12: con elegirModo() ya arreglado, "entrar como"
+// desde el portal seguia metiendo al contador adentro de la app.
+//   1. elegirModo()          login propio con usuario y clave
+//   2. impersonacion interna  el boton "entrar como" de la propia app
+//   3. SSO del portal         "entrar como" desde titogonzalez.online
+//   4. sesion guardada        volver a abrir con la sesion en localStorage
+caso('no quedo ningun entrarComo(... || \'vendedor\') en todo el archivo', () => {
+  const sueltos = html.match(/entrarComo\([^)]*\|\|[^)]*'vendedor'\)/g) || []
+  assert.deepEqual(sueltos, [], 'quedaron caminos que entran como vendedor igual')
+})
+caso('no quedo ningun entrarComo(... || \'admin\') tampoco', () => {
+  const sueltos = html.match(/entrarComo\([^)]*\|\|[^)]*'admin'\)/g) || []
+  assert.deepEqual(sueltos, [], 'quedaron caminos que entran como admin igual')
+})
+caso('el camino del SSO del portal corta si no hay rol valido', () => {
+  const i = html.indexOf('const roles = currentUser.rolesArr.filter(r => ROLES_CONSULTA.includes(r))')
+  assert.ok(i > -1, 'el camino del SSO ya no filtra por ROLES_CONSULTA')
+  assert.match(html.slice(i, i + 500), /if \(!roles\.length\) \{ sinAccesoAConsulta\(\); return true; \}/)
+})
+caso('el camino de la sesion guardada corta si no hay rol valido', () => {
+  const i = html.indexOf('const validos = (currentUser.rolesArr || []).filter')
+  assert.ok(i > -1, 'el camino de la sesion guardada ya no filtra')
+  assert.match(html.slice(i, i + 400), /if \(!validos\.length\) \{ sinAccesoAConsulta\(\); return; \}/)
+})
+caso('el modo guardado no vale si no lo respalda un rol de verdad', () => {
+  const i = html.indexOf('const validos = (currentUser.rolesArr || []).filter')
+  assert.match(html.slice(i, i + 500), /validos\.includes\(sess\.mode\)/)
+})
+caso('los 4 caminos usan la misma lista ROLES_CONSULTA', () => {
+  const usos = (html.match(/ROLES_CONSULTA\.includes/g) || []).length
+  assert.ok(usos >= 4, 'solo ' + usos + ' lugares usan ROLES_CONSULTA, deberian ser 4+')
+})
+
 console.log('\nEl codigo no tiene el "Vendedor de prepo" ni la puerta de atras')
 caso('elegirModo ya no pone Vendedor cuando no hay opciones', () => {
   assert.ok(!/opciones\.length === 0\) opciones\.push/.test(html),
