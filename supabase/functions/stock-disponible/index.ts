@@ -1146,6 +1146,17 @@ Deno.serve(async (req: Request) => {
       if (pct > 0 || Object.keys(porModelo).length > 0) {
         const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
         patentaMes = { pct, mesActual: MESES[mm - 1], mesSiguiente: MESES[mm % 12], porModelo };
+        // Regla de Fer (18-12-2026): mientras no se llegue a la meta de operaciones del mes,
+        // NO se aceptan consultas patentando el mes siguiente. La cuenta la hace el cron del
+        // portal (app_config regla_mes_siguiente); la base igual rechaza el insert (trigger).
+        try {
+          const rg = await rest(W, SUPA_KEY, "/app_config?clave=eq.regla_mes_siguiente&select=valor&limit=1");
+          const v = JSON.parse(String(rg?.[0]?.valor ?? "null"));
+          const claveHoy = `${yy}-${String(mm).padStart(2, "0")}`;
+          if (v && v.mes === claveHoy && Number(v.meta) > 0 && Number(v.faltan) > 0) {
+            (patentaMes as any).bloqueado = { meta: Number(v.meta), llevamos: Number(v.llevamos) || 0, faltan: Number(v.faltan) };
+          }
+        } catch (_) { /* sin regla */ }
       }
     } catch (e) {
       console.error("[patentaMes]", String(e));

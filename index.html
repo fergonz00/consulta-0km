@@ -2339,9 +2339,14 @@ STEP_RENDERERS['precios'] = () => {
         <div style="display:flex; gap:8px; flex-wrap:wrap">
           <button type="button" class="opt ${formData.patentaMes === 'actual' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
             onclick="selectPatentaMes('actual')">Patenta ${pi.mesActual}</button>
-          <button type="button" class="opt ${formData.patentaMes === 'siguiente' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
-            onclick="selectPatentaMes('siguiente')">Patenta ${pi.mesSiguiente} (${pctForm >= 0 ? '+' : ''}${pctTxt})</button>
+          ${pi.bloqueado
+            ? `<button type="button" class="opt" disabled style="flex:1; min-width:140px; justify-content:center; opacity:.5; cursor:not-allowed; text-decoration:line-through">Patenta ${pi.mesSiguiente}</button>`
+            : `<button type="button" class="opt ${formData.patentaMes === 'siguiente' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
+            onclick="selectPatentaMes('siguiente')">Patenta ${pi.mesSiguiente} (${pctForm >= 0 ? '+' : ''}${pctTxt})</button>`}
         </div>
+        ${pi.bloqueado ? `<p style="margin:10px 0 0; padding:8px 10px; border-radius:8px; background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; font-size:13px">
+          🚫 <strong>Consultas de ${pi.mesSiguiente} bloqueadas</strong> hasta llegar a ${pi.bloqueado.meta} operaciones patentando ${pi.mesActual}.
+          Llevamos <strong>${pi.bloqueado.llevamos}</strong>, faltan <strong>${pi.bloqueado.faltan}</strong>. Solo se pueden consultar precios patentando ${pi.mesActual}.</p>` : ''}
       </div>` : '';
   return {
     body: `
@@ -3030,6 +3035,9 @@ function pctPatentaDe(modelo) {
   return Number(patentaInfo.pct) || 0;
 }
 function selectPatentaMes(v) {
+  // Regla de Fer (18-12-2026): con el mes siguiente bloqueado no se puede elegir (la base
+  // igual rechaza el insert con patenta_siguiente).
+  if (v === 'siguiente' && patentaInfo && patentaInfo.bloqueado) return;
   formData.patentaMes = v;
   formData.unidades.forEach(u => {
     const pct = pctPatentaDe(u.modelo);
