@@ -4821,7 +4821,20 @@ function abrirDetalle(consultaId, editMode = false) {
       // y con el precio pedido. El puesto no cambia (a todos se les suma lo mismo).
       let mlHtml = '';
       if (ml && ml.rivales && ml.rivales.length) {
-        const oferta = Number(ml.nuestro_sin_fyf) > 0 ? Number(ml.nuestro_sin_fyf) + FYF : null;
+        let oferta = Number(ml.nuestro_sin_fyf) > 0 ? Number(ml.nuestro_sin_fyf) + FYF : null;
+        // ml.nuestro_sin_fyf es el precio PUBLICADO (el de este mes). Si la consulta patenta el
+        // mes que viene, o ya se vende todo patentando el mes que viene (Fer, 21-12-2026: "mi
+        // oferta no es esa"), nuestra oferta es la de ese mes: + recargo sobre la lista.
+        let etiquetaOferta = 'Nuestra oferta (Baratito)';
+        {
+          const principal = !!(patentaInfo && patentaInfo.principal);
+          const pctSig = principal ? pctPatentaDe(it.modelo) : (it.patenta_siguiente ? Number(it.recargo_patenta) || 0 : 0);
+          const cat = catalogoModelos.find(x => x.modelo === it.modelo || x.nombreCorto === it.modelo);
+          if (oferta && pctSig && cat && cat.precio_lista > 0) {
+            oferta = Math.round(oferta + pctSig * cat.precio_lista);
+            etiquetaOferta = `Nuestra oferta (patenta ${patentaInfo ? patentaInfo.mesSiguiente : 'mes que viene'})`;
+          }
+        }
         const rivales = ml.rivales.map(r => ({ ...r, precio: r.precio_sin_fyf + FYF }));
         const total = rivales.length + 1;
         const mejor = rivales[0];
@@ -4863,7 +4876,7 @@ function abrirDetalle(consultaId, editMode = false) {
             <div style="font-size:12px; font-weight:700; margin-bottom:4px">🛒 Mercado Libre
               <span class="muted" style="font-weight:400; font-size:11px">(contado de concesionarios oficiales VW, con flete y formularios${ped ? `, contra el precio pedido ${fmtMoney(ped)}` : oferta ? ', contra nuestra oferta' : ''})</span>
             </div>
-            ${oferta ? lineaPuesto('Nuestra oferta (Baratito)', oferta) : ''}
+            ${oferta ? lineaPuesto(etiquetaOferta, oferta) : ''}
             ${ped ? lineaPuesto('Precio pedido', ped) : ''}
             ${filaML(mejor)}
             ${rivales.length > 1 ? `
