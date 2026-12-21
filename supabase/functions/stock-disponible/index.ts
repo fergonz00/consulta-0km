@@ -1157,6 +1157,13 @@ Deno.serve(async (req: Request) => {
             (patentaMes as any).bloqueado = { meta: Number(v.meta), llevamos: Number(v.llevamos) || 0, faltan: Number(v.faltan) };
           }
         } catch (_) { /* sin regla */ }
+        // Fer, 21-12-2026: "todo patentando enero". app_config patenta_principal = "AAAA-MM" del
+        // mes en que se prendio; solo vale ese mes (en enero se apaga solo).
+        try {
+          const pp = await rest(W, SUPA_KEY, "/app_config?clave=eq.patenta_principal&select=valor&limit=1");
+          const claveHoy = `${yy}-${String(mm).padStart(2, "0")}`;
+          if (String(pp?.[0]?.valor ?? "").trim() === claveHoy) (patentaMes as any).principal = true;
+        } catch (_) { /* sin principal */ }
       }
     } catch (e) {
       console.error("[patentaMes]", String(e));

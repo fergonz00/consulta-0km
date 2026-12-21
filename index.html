@@ -2324,6 +2324,9 @@ STEP_RENDERERS['precios'] = () => {
       }
     });
   }
+  // Fer, 21-12-2026: "todo patentando enero". Con el mes siguiente como principal la
+  // consulta arranca ya en ese mes; patentar este mes queda como excepcion a elegir.
+  if (patentaInfo && patentaInfo.principal && !patentaInfo.bloqueado && !formData.patentaMes) _aplicarPatentaMes('siguiente');
   // Sin disponibilidad: el precio no es obligatorio (la consulta puede ser solo "¿se consigue?").
   const allOk = (!patentaInfo || formData.patentaMes) &&
     (sinDisp || formData.unidades.every(u => u.precioPedido && u.precioPedido > 0));
@@ -2337,13 +2340,17 @@ STEP_RENDERERS['precios'] = () => {
         <h5 style="color:#5b21b6">¿En qué mes patenta el cliente?</h5>
         <p class="muted" style="margin:4px 0 10px">El precio cambia: patentando en ${pi.mesSiguiente} la oferta es ${pctForm >= 0 ? pctTxt + ' más cara' : pctTxt.replace('-', '') + ' más barata'} sobre el precio de lista.</p>
         <div style="display:flex; gap:8px; flex-wrap:wrap">
+          ${pi.principal ? `<button type="button" class="opt ${formData.patentaMes === 'siguiente' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
+            onclick="selectPatentaMes('siguiente')">Patenta ${pi.mesSiguiente} (${pctForm >= 0 ? '+' : ''}${pctTxt})</button>
           <button type="button" class="opt ${formData.patentaMes === 'actual' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
-            onclick="selectPatentaMes('actual')">Patenta ${pi.mesActual}</button>
-          ${pi.bloqueado
+            onclick="selectPatentaMes('actual')">Patenta ${pi.mesActual} (excepción)</button>` : `<button type="button" class="opt ${formData.patentaMes === 'actual' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
+            onclick="selectPatentaMes('actual')">Patenta ${pi.mesActual}</button>`}
+          ${pi.principal ? '' : pi.bloqueado
             ? `<button type="button" class="opt" disabled style="flex:1; min-width:140px; justify-content:center; opacity:.5; cursor:not-allowed; text-decoration:line-through">Patenta ${pi.mesSiguiente}</button>`
             : `<button type="button" class="opt ${formData.patentaMes === 'siguiente' ? 'selected' : ''}" style="flex:1; min-width:140px; justify-content:center"
             onclick="selectPatentaMes('siguiente')">Patenta ${pi.mesSiguiente} (${pctForm >= 0 ? '+' : ''}${pctTxt})</button>`}
         </div>
+        ${pi.principal ? `<p style="margin:10px 0 0; font-size:13px; color:#5b21b6">📅 Desde ahora se vende todo patentando <strong>${pi.mesSiguiente}</strong>. Patentar en ${pi.mesActual} es solo excepción.</p>` : ''}
         ${pi.bloqueado ? `<p style="margin:10px 0 0; padding:8px 10px; border-radius:8px; background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; font-size:13px">
           🚫 <strong>Consultas de ${pi.mesSiguiente} bloqueadas</strong> hasta llegar a ${pi.bloqueado.meta} operaciones patentando ${pi.mesActual}.
           Llevamos <strong>${pi.bloqueado.llevamos}</strong>, faltan <strong>${pi.bloqueado.faltan}</strong>. Solo se pueden consultar precios patentando ${pi.mesActual}.</p>` : ''}
@@ -3038,6 +3045,10 @@ function selectPatentaMes(v) {
   // Regla de Fer (18-12-2026): con el mes siguiente bloqueado no se puede elegir (la base
   // igual rechaza el insert con patenta_siguiente).
   if (v === 'siguiente' && patentaInfo && patentaInfo.bloqueado) return;
+  _aplicarPatentaMes(v);
+  renderStep();
+}
+function _aplicarPatentaMes(v) {
   formData.patentaMes = v;
   formData.unidades.forEach(u => {
     const pct = pctPatentaDe(u.modelo);
@@ -3050,7 +3061,6 @@ function selectPatentaMes(v) {
       u.precioPedido = Math.round(u.precioAutoBase + (v === 'siguiente' ? pct * lista : 0));
     }
   });
-  renderStep();
 }
 function onPrecioPedidoInput(idx, el) {
   const raw = el.value.replace(/[^\d]/g, '');
