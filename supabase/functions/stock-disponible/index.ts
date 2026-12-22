@@ -262,7 +262,7 @@ Deno.serve(async (req: Request) => {
     // 2) wjfgl: catalogo + snapshot del motor + precios especiales por chasis.
     const catP = rest(W, SUPA_KEY, "/catalogo_modelos?select=nombre_corto,nombre_bt&limit=2000");
     const snapP = rest(W, SUPA_KEY, "/baratito_snapshot?select=payload&id=eq.1&limit=1");
-    const espP = rest(W, SUPA_KEY, "/portal_precios_unidad?select=serie,precio,dto,nota&activo=eq.true&limit=2000");
+    const espP = rest(W, SUPA_KEY, "/portal_precios_unidad?select=serie,precio,dto,nota,origen&activo=eq.true&limit=2000");
     // Lista de precios VW: mapea codigo-base (sin anio) -> nombre de modelo. La terminal
     // suele cargar aca los codigos nuevos ANTES que Oversoft actualice su catalogo, asi que
     // es la red de seguridad para que ninguna unidad quede sin resolver. order desc => la
@@ -1167,6 +1167,30 @@ Deno.serve(async (req: Request) => {
       }
     } catch (e) {
       console.error("[patentaMes]", String(e));
+    }
+
+    // Precio por chasis cargado YA como precio del mes siguiente (origen 'mes:AAAA-MM' o
+    // 'reparto:AAAA-MM', Fer 21-12-2026). /ofertas lo muestra tal cual, sin sumarle el
+    // recargo. Aca el front siempre suma pct x lista al elegir "Patenta enero", asi que
+    // la oferta de esa unidad se manda en su equivalente de ESTE mes (precio - recargo):
+    // al sumarle el recargo vuelve exacto al precio cargado. Antes se le sumaba el recargo
+    // encima y la consulta daba ~$1,2M mas que /ofertas (TT399581, VA000568; 22-12-2026).
+    if (patentaMes) {
+      const [yy2, mm2] = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "numeric" })
+        .format(new Date()).split("-").map(Number);
+      const claveSig2 = mm2 === 12 ? `${yy2 + 1}-01` : `${yy2}-${String(mm2 + 1).padStart(2, "0")}`;
+      const pm = patentaMes.porModelo || {};
+      for (const r of [...out, ...repartoUnidades]) {
+        const e = espBySerie[String(r.serie || "").trim()];
+        const org = String(e?.origen || "");
+        const mesEsp = org.startsWith("reparto:") ? org.slice(8) : org.startsWith("mes:") ? org.slice(4) : null;
+        if (mesEsp !== claveSig2 || r.fuente_oferta !== "unidad" || !(r.precio_lista > 0)) continue;
+        const eq = pm[r.modelo] ?? pm[r.nombreCorto] ?? patentaMes.pct;
+        if (!eq) continue;
+        r.oferta_vigente = Math.round(Number(r.oferta_vigente) - eq * r.precio_lista);
+        if (r.gcia_vigente != null) r.gcia_vigente = r.gcia_vigente - eq;
+        r.precio_mes_siguiente = Number(e.precio);
+      }
     }
 
     return json({
