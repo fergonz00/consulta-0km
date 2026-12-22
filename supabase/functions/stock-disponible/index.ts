@@ -1184,7 +1184,10 @@ Deno.serve(async (req: Request) => {
         const e = espBySerie[String(r.serie || "").trim()];
         const org = String(e?.origen || "");
         const mesEsp = org.startsWith("reparto:") ? org.slice(8) : org.startsWith("mes:") ? org.slice(4) : null;
-        if (mesEsp !== claveSig2 || r.fuente_oferta !== "unidad" || !(r.precio_lista > 0)) continue;
+        // Igual que /ofertas (aSig): el chasis con Dto VW con fecha de patentamiento
+        // (incentivos_unidad, monto > 0) tampoco suma el recargo.
+        const conFechaVw = (incBySerie[String(r.serie || "").trim().toUpperCase()]?.monto || 0) > 0;
+        if ((mesEsp !== claveSig2 && !conFechaVw) || r.fuente_oferta !== "unidad" || !(r.precio_lista > 0)) continue;
         const eq = pm[r.modelo] ?? pm[r.nombreCorto] ?? patentaMes.pct;
         if (!eq) continue;
         r.oferta_vigente = Math.round(Number(r.oferta_vigente) - eq * r.precio_lista);
