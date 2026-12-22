@@ -688,11 +688,21 @@ Deno.serve(async (req: Request) => {
             } catch (_) { /* si falla, no excluimos ese lote */ }
           }
 
+          // Reservadas para una PV vendida sin unidad (pv_sin_unidad.serie_reservada, la
+          // mantiene el portal cada 15'): ya estan vendidas, no se ofrecen (Fer, 22-12-2026).
+          const reservadas = new Set<string>();
+          try {
+            for (const p of await rest(W, SUPA_KEY, "/pv_sin_unidad?select=serie_reservada&serie_reservada=not.is.null")) {
+              reservadas.add(String(p.serie_reservada || "").trim().toUpperCase());
+            }
+          } catch (_) { /* si falla, no excluimos nada */ }
+
           const rep: Record<string, any> = {};
           const vistas = new Set<string>();                   // una fila por serie (un VIN puede repetirse entre periodos)
           for (const r of vigentes) {
             const serie = serieDe(r.vin);
             if (!serie || enOv.has(serie)) continue;          // ya entro a Oversoft -> stock real
+            if (reservadas.has(serie)) continue;              // vendida a una PV que espera esta unidad
             if (vistas.has(serie)) continue;
             vistas.add(serie);
             const nc = ncByNorm[ntrim(r.descripcion)];
