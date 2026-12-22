@@ -26,10 +26,13 @@ const TABLAS_OK = new Set([
                     // planilla aparte (Fer, 13-10-2026: "el precio de contado está
                     // mal, tenés que tomar el mío"). Los 47 modelos diferían, hasta
                     // $4.564.816 en la Amarok Highline TDI MT.
+  "portal_ofertas_vigente", // solo lectura: lo mismo pero con el precio que se vende HOY
+                    // (con "patenta enero" prendido, el de enero; Fer 22-12-2026:
+                    // "si ya diciembre no existe"). Vista sobre portal_ofertas.
 ]);
 
 // Tablas a las que el proxy sólo deja leer (GET).
-const SOLO_LECTURA = new Set(["feriados_ar", "portal_ofertas", "transferencia_semaforo"]);
+const SOLO_LECTURA = new Set(["feriados_ar", "portal_ofertas", "portal_ofertas_vigente", "transferencia_semaforo"]);
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
