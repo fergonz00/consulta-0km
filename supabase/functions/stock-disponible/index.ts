@@ -722,6 +722,11 @@ Deno.serve(async (req: Request) => {
             // Fila por unidad para el selector del vendedor. Sin precio del motor no
             // se puede analizar la consulta -> la dejamos solo en el agregado.
             if (!price) continue;
+            // Fer, 23-12-2026: "yo quiero que los precios sirvan de referencia solo cuando la
+            // unidad se ofrece en ofertas" / "que en el reparto no aparezca mas nada". La unidad
+            // del reparto que todavia NO se compro (a_pedir) no se ofrece al vendedor: queda solo
+            // en el agregado del admin. La ya comprada (pedida) sigue, como A RECIBIR.
+            if (!esPedida) continue;
             const oferta_baratito = Number(price.precioOferta) || 0;
             const gcia_actual = Number(price.gananciaPct) || 0;
             const precio_lista = Number(price.lista) || 0;
