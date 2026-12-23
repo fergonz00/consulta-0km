@@ -2275,7 +2275,7 @@ STEP_RENDERERS['colores'] = () => {
                       ${traba ? `<div class="sub" style="color:#6b7280; font-style:italic">${escapeHtml(traba)}</div>` : ''}
                     </div>
                     <div class="right">
-                      ${fmtMoney(c.oferta_vigente)}
+                      ${fmtMoney(precioHoy(c))}
                       ${c.fuente_oferta === 'stock_limitado' || c.fuente_oferta === 'unidad' ? '<div><span class="badge">' + (c.fuente_oferta === 'unidad' ? 'ESP' : 'LIM') + '</span></div>' : ''}
                     </div>
                   </label>
@@ -3031,6 +3031,17 @@ function toggleChasisParalelo(idx, serie) {
 // % sobre lista por patentar el mes siguiente PARA ESE MODELO: si Fer cargo el precio a
 // mano en el Baratito (4-12-2026) la Edge lo manda como pct equivalente en porModelo;
 // si no, el % general.
+// Precio que se MUESTRA de un chasis/modelo: con "todo patentando enero" (patenta_principal)
+// es el de enero, igual que /ofertas y la web. La Edge manda la oferta de este mes y el
+// recargo se suma recien al cargar el precio, asi que la lista de chasis mostraba
+// diciembre (Fer 23-12-2026: T-Cross Comfortline $41.800.005 en vez de $43.200.000).
+function _recargoHoy(r) {
+  if (!r || !patentaInfo || !patentaInfo.principal || esModeloUsd(r.modelo)) return 0;
+  const lista = Number(r.precio_lista) || 0;
+  return lista > 0 ? Math.round(pctPatentaDe(r.modelo || r.nombreCorto) * lista) : 0;
+}
+const precioHoy = (r) => (r && r.oferta_vigente != null ? Number(r.oferta_vigente) + _recargoHoy(r) : null);
+const ofertaModeloHoy = (r) => (r && r.oferta_baratito != null ? Number(r.oferta_baratito) + _recargoHoy(r) : null);
 function pctPatentaDe(modelo) {
   if (!patentaInfo) return 0;
   const pm = patentaInfo.porModelo || {};
@@ -4680,7 +4691,7 @@ function abrirDetalle(consultaId, editMode = false) {
         <strong>${escapeHtml(ch.color || '—')}</strong> · <span class="muted">${escapeHtml(ch.serie || '')}</span>
         ${ch.enReparto ? ' <span class="tag-badge" style="background:#c7d2fe; color:#312e81">EN REPARTO</span>' : ''}
         ${ch.fecha_factura ? `· <span class="muted">Fact ${escapeHtml(ch.fecha_factura)}</span>` : ''}
-        · ${fmtMoney(ch.oferta_vigente)}${ch.fuente_oferta === 'stock_limitado' ? ' <span class="tag-badge lim">LIM</span>' : ''}
+        · ${fmtMoney(precioHoy(liveCh && liveCh.oferta_vigente != null ? liveCh : ch))}${ch.fuente_oferta === 'stock_limitado' ? ' <span class="tag-badge lim">LIM</span>' : ''}
         ${espCh ? ' <span class="tag-badge" style="background:#dcfce7; color:#166534">OFERTA ESPECIAL</span>' : ''}
         ${cartelBloqueo(blq)}
         ${cartelDemora(dem)}
@@ -4720,7 +4731,7 @@ function abrirDetalle(consultaId, editMode = false) {
           ${r.demora ? ' <span class="tag-badge" style="background:#fecaca; color:#7f1d1d">NO LLEGÓ</span>' : ''}
           ${r.bloqueo ? ' <span class="tag-badge" style="background:#dc2626; color:#fff">NO SE PUEDE VENDER</span>' : ''}
           ${pedido ? ' <span style="color:var(--orange); font-weight:700; font-size:11px">PEDIDO</span>' : ''}
-          ${esp ? `<div style="font-size:11px; color:#166534; font-weight:700; margin-top:2px">💲 Oferta especial: ${fmtMoney(r.oferta_vigente)}${deltaEsp != null ? ` <span style="font-weight:400">(${deltaEsp < 0 ? '−' : '+'}${fmtMoney(Math.abs(deltaEsp))} vs ${fmtMoney(r.oferta_baratito)} del modelo)</span>` : ''}${r.gcia_vigente ? ` <span style="font-weight:400">· gcia ${fmtPct(r.gcia_vigente)}</span>` : ''}</div>` : ''}
+          ${esp ? `<div style="font-size:11px; color:#166534; font-weight:700; margin-top:2px">💲 Oferta especial: ${fmtMoney(precioHoy(r))}${deltaEsp != null ? ` <span style="font-weight:400">(${deltaEsp < 0 ? '−' : '+'}${fmtMoney(Math.abs(deltaEsp))} vs ${fmtMoney(ofertaModeloHoy(r))} del modelo)</span>` : ''}${r.gcia_vigente ? ` <span style="font-weight:400">· gcia ${fmtPct(r.gcia_vigente)}</span>` : ''}</div>` : ''}
           ${r.inc_chasis > 0 ? `<div style="font-size:11px; color:#166534" title="${escapeHtml(r.inc_chasis_nota)}">💚 Dto VW por chasis: +${fmtMoney(r.inc_chasis)} <span class="muted">(${escapeHtml(r.inc_chasis_nota)}, ya sumado en la gcia)</span>${!esp && r.gcia_vigente ? ` · gcia ${fmtPct(r.gcia_vigente)}` : ''}</div>` : ''}
           ${r.demora ? `<div style="font-size:11px; color:${demoraGrave(r.demora) ? '#991b1b' : '#92400e'}">🚚 ${escapeHtml(textoDemora(r.demora))}</div>` : ''}
           ${r.bloqueo ? `<div style="font-size:11px; color:#991b1b; font-weight:700">🚫 ${escapeHtml(textoBloqueo(r.bloqueo))}</div>` : ''}
